@@ -1,0 +1,606 @@
+PostgreSQL DBA — 50 Scenario-Based Interview Questions & Answers
+A. Backup & Recovery — 1 to 10
+1. Production database is corrupted. What will you do?
+Interviewer: The production PostgreSQL database is corrupted. How will you handle it?
+Answer:
+First, I would avoid making unnecessary changes to the database. I would check PostgreSQL logs and OS logs to understand the corruption. I would verify whether the issue is limited to a particular table or affects the cluster. I would then check the latest successful backup and WAL archive status. If required, I would restore the backup to a separate server and perform PITR to recover the database to the required point in time. After validation, I would plan the production recovery according to the organization's DR procedure.
+Key point: Don't immediately run random repair commands on production.
+________________________________________
+2. A developer accidentally drops a table. What will you do?
+Answer:
+First, I would identify the exact time of the DROP operation and confirm whether the table is required. I would not immediately restore the entire production database because that could overwrite valid transactions. I would use the latest base backup plus archived WAL to perform PITR on a separate recovery server to a point immediately before the DROP. Then I would extract the required table and restore it into production after validation.
+This demonstrates knowledge of PITR.
+________________________________________
+3. What is PITR?
+Answer:
+PITR stands for Point-in-Time Recovery. It allows us to restore a PostgreSQL database to a specific point in time using a base backup and archived WAL files.
+Example:
+Base Backup
+     +
+Archived WAL
+     ↓
+Recovery
+     ↓
+Specific Point in Time
+________________________________________
+4. Your backup completed successfully but restore fails. What will you check?
+Answer:
+I would check:
+•	Backup logs 
+•	Backup integrity 
+•	Backup size 
+•	Backup completion status 
+•	PostgreSQL version compatibility 
+•	Available disk space 
+•	Permissions 
+•	WAL availability 
+•	Recovery configuration 
+Most importantly, I would emphasize that a backup is not considered reliable until it has been successfully tested through restore validation.
+________________________________________
+5. How do you verify whether backups are working?
+Answer:
+I would check:
+1.	Backup job status 
+2.	Backup logs 
+3.	Backup duration 
+4.	Backup size 
+5.	WAL archive status 
+6.	Storage availability 
+7.	Restore test results 
+I would periodically perform a test restore to a non-production server.
+________________________________________
+6. pg_dump is taking too long. What will you check?
+Answer:
+I would check:
+•	Database size 
+•	Number of tables 
+•	Large objects 
+•	Network/storage performance 
+•	Current database workload 
+•	Locks 
+•	CPU and I/O 
+•	Whether parallel dump is possible 
+For a custom-format dump, parallel jobs can be used:
+pg_dump -Fd -j 4 -f backup_dir mydb
+________________________________________
+7. Difference between pg_dump, pg_dumpall, and pg_basebackup?
+Answer:
+Tool	Purpose
+pg_dump	Logical backup of a database
+pg_dumpall	Logical backup of all databases plus cluster-level objects
+pg_basebackup	Physical/base backup of PostgreSQL cluster
+________________________________________
+8. WAL archive is failing. What happens?
+Answer:
+If WAL archiving fails continuously, WAL files may accumulate on the primary because PostgreSQL must retain WAL needed for archiving/recovery.
+I would check:
+archive_command
+archive_mode
+Archive destination
+Disk space
+Network connectivity
+Permissions
+Archive process/logs
+A critical point is that failed WAL archiving can eventually cause disk exhaustion.
+________________________________________
+9. Disk is 95% full because WAL is increasing. What will you check?
+Answer:
+I would immediately investigate:
+•	Replication slots 
+•	Long-running transactions 
+•	WAL archiving failures 
+•	Standby lag 
+•	WAL generation rate 
+For replication slots:
+SELECT
+    slot_name,
+    active,
+    restart_lsn
+FROM pg_replication_slots;
+I would not simply delete WAL files manually.
+________________________________________
+10. How would you recover a database to 10 minutes before an accidental DELETE?
+Answer:
+I would identify the exact timestamp of the DELETE, restore the latest valid base backup to a separate recovery environment, replay archived WAL until just before the DELETE, validate the affected data, and then extract/recover the required data into production.
+________________________________________
+B. Replication — 11 to 18
+11. Standby server is showing replication lag. What will you check?
+Answer:
+I would check:
+Primary WAL generation
+Network
+WAL sender
+WAL receiver
+Standby replay
+CPU
+Memory
+Disk I/O
+Long-running queries
+Standby conflicts
+Replication slots
+On primary:
+SELECT * FROM pg_stat_replication;
+On standby:
+SELECT * FROM pg_stat_wal_receiver;
+________________________________________
+12. How do you calculate replication lag?
+Answer:
+I would compare WAL positions between primary and standby.
+For example, PostgreSQL provides:
+SELECT pg_wal_lsn_diff(
+    pg_current_wal_lsn(),
+    replay_lsn
+);
+The exact calculation depends on whether I am measuring write, flush, or replay lag.
+________________________________________
+13. Primary is generating WAL much faster than standby can replay it. What could be the reason?
+Answer:
+Possible reasons:
+•	Heavy write workload 
+•	Slow standby disk 
+•	CPU bottleneck 
+•	Long-running queries 
+•	Standby conflicts 
+•	Network issues 
+•	Insufficient resources 
+•	Large transactions 
+I would compare WAL generation rate with standby replay rate.
+________________________________________
+14. Replication suddenly stopped. How will you troubleshoot?
+Answer:
+My sequence would be:
+1.	Check pg_stat_replication on primary. 
+2.	Check pg_stat_wal_receiver on standby. 
+3.	Check PostgreSQL logs on both servers. 
+4.	Check network connectivity. 
+5.	Check disk space. 
+6.	Check replication slots. 
+7.	Check WAL availability. 
+8.	Verify standby configuration. 
+9.	Check whether the standby PostgreSQL process is running. 
+________________________________________
+15. Standby server has no free disk space. What will you check?
+Answer:
+I would check:
+WAL files
+Database growth
+Logs
+Temporary files
+Replication slots
+Archived WAL
+Table/index growth
+I would avoid deleting PostgreSQL data/WAL files manually.
+________________________________________
+16. What is synchronous replication?
+Answer:
+In synchronous replication, the primary waits for acknowledgement from the configured synchronous standby before confirming a commit, depending on the configured synchronous behavior.
+Advantage: Better durability.
+Disadvantage: Higher transaction latency if the standby/network is slow or unavailable.
+________________________________________
+17. What is asynchronous replication?
+Answer:
+The primary does not wait for standby acknowledgement before completing the transaction.
+Advantage: Better performance and lower latency.
+Disadvantage: During a primary failure, recently committed transactions may not yet exist on the standby.
+________________________________________
+18. Replication slot is inactive and WAL keeps growing. What will you do?
+Answer:
+I would first identify why the consumer is inactive and whether the slot is still required.
+SELECT
+    slot_name,
+    slot_type,
+    active,
+    restart_lsn
+FROM pg_replication_slots;
+If the slot is confirmed obsolete, I would follow the change-management procedure to remove it.
+I would never drop a replication slot without confirming that no required consumer depends on it.
+________________________________________
+C. Performance Tuning — 19 to 28
+19. Application reports that one query is suddenly slow. What will you do?
+Answer:
+I would:
+1.	Capture the exact query. 
+2.	Check whether execution time changed recently. 
+3.	Run EXPLAIN. 
+4.	Use EXPLAIN (ANALYZE, BUFFERS) where safe. 
+5.	Check indexes. 
+6.	Check statistics. 
+7.	Check table growth. 
+8.	Check locks. 
+9.	Check CPU/I/O. 
+10.	Compare the current plan with a previously good plan if available. 
+________________________________________
+20. Query changed from Index Scan to Sequential Scan. Why?
+Answer:
+Possible reasons:
+•	Statistics changed 
+•	Table grew 
+•	Query now returns many rows 
+•	Index is less selective 
+•	Data distribution changed 
+•	Planner estimates changed 
+•	Query condition changed 
+•	Function/cast prevents efficient index usage 
+I would check:
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT ...
+and table statistics.
+________________________________________
+21. What is the difference between EXPLAIN and EXPLAIN ANALYZE?
+Answer:
+EXPLAIN shows the estimated execution plan.
+EXPLAIN ANALYZE actually executes the query and shows actual execution statistics.
+Example:
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM orders
+WHERE customer_id = 100;
+I would be careful running ANALYZE against UPDATE, DELETE, or other modifying statements because it executes them.
+________________________________________
+22. Database CPU suddenly reaches 100%. What will you check?
+Answer:
+I would identify:
+•	Top CPU-consuming PostgreSQL sessions 
+•	Long-running queries 
+•	Query execution plans 
+•	Parallel queries 
+•	Connection count 
+•	Recent application deployments 
+•	Missing indexes 
+•	Resource-intensive maintenance jobs 
+I would correlate database activity with OS-level CPU monitoring.
+________________________________________
+23. Database I/O is very high. What will you check?
+Answer:
+I would check:
+•	Top queries by I/O 
+•	Sequential scans 
+•	Large table scans 
+•	Index usage 
+•	Cache hit ratio 
+•	Checkpoints 
+•	WAL generation 
+•	Autovacuum 
+•	Disk latency 
+•	Storage capacity/performance 
+EXPLAIN (ANALYZE, BUFFERS) is particularly useful.
+________________________________________
+24. What does a high number of sequential scans indicate?
+Answer:
+It doesn't automatically indicate a problem.
+I would determine:
+•	Whether tables are small 
+•	How many rows queries return 
+•	Whether indexes are missing 
+•	Whether statistics are outdated 
+•	Whether the planner correctly estimates the cost 
+A sequential scan can be the best plan for queries returning a large percentage of a table.
+________________________________________
+25. Application has become slow after a large amount of data was inserted. What will you investigate?
+Answer:
+I would check:
+•	Table growth 
+•	Query plans 
+•	Statistics 
+•	Indexes 
+•	Autovacuum/analyze 
+•	Table bloat 
+•	Disk I/O 
+•	Query selectivity 
+I would especially consider whether statistics need to be refreshed.
+ANALYZE table_name;
+________________________________________
+26. What is work_mem and why can increasing it too much be dangerous?
+Answer:
+work_mem is memory available to an individual query operation such as sorting or hashing.
+It can be used by multiple operations and multiple concurrent sessions.
+Therefore, setting it too high globally can cause excessive memory consumption and potentially lead to system memory pressure or OOM conditions.
+________________________________________
+27. How would you optimize a query without immediately changing PostgreSQL parameters?
+Answer:
+I would first investigate the query itself.
+I would check:
+•	Execution plan 
+•	Appropriate indexes 
+•	Join conditions 
+•	Filtering 
+•	Returned columns 
+•	Unnecessary sorting 
+•	Functions on indexed columns 
+•	Statistics 
+I prefer fixing the root cause rather than blindly increasing memory parameters.
+________________________________________
+28. Query is fast sometimes and slow sometimes. What could be the reason?
+Answer:
+Possible reasons include:
+•	Cache effects 
+•	Different query plans 
+•	Parameter/data distribution 
+•	Blocking/locks 
+•	Concurrent workload 
+•	Disk I/O 
+•	Autovacuum 
+•	Resource contention 
+I would compare execution plans and database/system metrics during both fast and slow executions.
+________________________________________
+D. Locks & Transactions — 29 to 34
+29. Application says transactions are hanging. What will you check?
+Answer:
+I would check:
+SELECT *
+FROM pg_stat_activity;
+Then identify:
+•	Waiting sessions 
+•	Blocking sessions 
+•	Long-running transactions 
+•	idle in transaction 
+•	Locks 
+I would use:
+SELECT pg_blocking_pids(pid);
+to identify blockers.
+________________________________________
+30. How do you identify blocking sessions?
+Answer:
+A useful query is:
+SELECT
+    pid,
+    usename,
+    state,
+    wait_event_type,
+    wait_event,
+    query
+FROM pg_stat_activity
+WHERE cardinality(pg_blocking_pids(pid)) > 0;
+Then I would investigate the blocking PID before taking action.
+________________________________________
+31. What is idle in transaction?
+Answer:
+It means a session has started a transaction but is currently not executing a query.
+This can be dangerous because the transaction may keep locks or prevent cleanup of old row versions.
+I would identify the application/session responsible and address the transaction handling.
+________________________________________
+32. When would you use pg_cancel_backend()?
+Answer:
+I would use it when a query needs to be cancelled but I want to keep the session alive.
+SELECT pg_cancel_backend(12345);
+________________________________________
+33. When would you use pg_terminate_backend()?
+Answer:
+When cancelling isn't sufficient and the session needs to be terminated.
+SELECT pg_terminate_backend(12345);
+I would use it only after checking the impact, especially in production.
+________________________________________
+34. A blocking session belongs to a critical application. What will you do?
+Answer:
+I wouldn't immediately terminate it.
+I would:
+1.	Identify the blocker. 
+2.	Determine what transaction it is running. 
+3.	Determine why it is holding the lock. 
+4.	Check transaction duration. 
+5.	Contact the application/team owner. 
+6.	Cancel or terminate only if justified and approved. 
+This is much better than simply saying "I will kill the blocking session."
+________________________________________
+E. VACUUM & Bloat — 35 to 40
+35. What happens when rows are updated in PostgreSQL?
+Answer:
+PostgreSQL uses MVCC. An UPDATE generally creates a new row version rather than simply overwriting the old version.
+The old version eventually becomes removable when no active transaction needs it.
+________________________________________
+36. Table has significant bloat. What will you check?
+Answer:
+I would check:
+•	Dead tuples 
+•	Autovacuum settings 
+•	Autovacuum activity 
+•	Long-running transactions 
+•	Table update/delete frequency 
+•	Index bloat 
+•	Disk usage 
+Example:
+SELECT
+    relname,
+    n_live_tup,
+    n_dead_tup,
+    last_autovacuum,
+    last_autoanalyze
+FROM pg_stat_user_tables
+ORDER BY n_dead_tup DESC;
+________________________________________
+37. Autovacuum isn't keeping up. What would you do?
+Answer:
+I would first determine why.
+Possible reasons:
+•	High update/delete workload 
+•	Large tables 
+•	Autovacuum thresholds too high 
+•	Insufficient autovacuum workers 
+•	Long-running transactions 
+•	I/O limitations 
+I would consider table-specific autovacuum settings rather than changing global settings blindly.
+________________________________________
+38. Why shouldn't VACUUM FULL be used regularly?
+Answer:
+VACUUM FULL rewrites the table and requires stronger locking. It can also require substantial temporary disk space.
+For normal maintenance, standard VACUUM and properly configured autovacuum are preferred.
+________________________________________
+39. Transaction ID wraparound — what is it?
+Answer:
+PostgreSQL transaction IDs have a finite range. PostgreSQL must regularly freeze old tuples to prevent transaction ID wraparound.
+If wraparound becomes imminent, PostgreSQL can take increasingly aggressive protective actions, including preventing normal writes.
+Autovacuum/freeze maintenance is therefore critical.
+________________________________________
+40. How do you check autovacuum activity?
+Answer:
+I would inspect:
+SELECT
+    relname,
+    n_live_tup,
+    n_dead_tup,
+    last_vacuum,
+    last_autovacuum,
+    last_analyze,
+    last_autoanalyze
+FROM pg_stat_user_tables;
+I would also check PostgreSQL logs and relevant autovacuum configuration.
+________________________________________
+F. WAL — 41 to 44
+41. Why is WAL important?
+Answer:
+WAL provides:
+•	Crash recovery 
+•	Durability 
+•	Streaming replication 
+•	PITR 
+•	WAL archiving 
+The basic principle is that changes are recorded in WAL before the corresponding data pages are considered safely persisted.
+________________________________________
+42. WAL directory is growing rapidly. What could cause it?
+Answer:
+Possible causes:
+•	Heavy write workload 
+•	WAL archiving failure 
+•	Replication lag 
+•	Inactive replication slot 
+•	Long-running transactions 
+•	Large transactions 
+•	Slow standby 
+I would investigate the root cause before deleting anything.
+________________________________________
+43. What is checkpoint?
+Answer:
+A checkpoint establishes a point where PostgreSQL has flushed appropriate modified data pages to durable storage, helping limit the amount of WAL that must be replayed during crash recovery.
+Frequent or poorly tuned checkpoints can contribute to I/O pressure.
+________________________________________
+44. How do you investigate high WAL generation?
+Answer:
+I would check:
+•	Write workload 
+•	Large UPDATE/DELETE operations 
+•	Bulk loads 
+•	Index maintenance 
+•	Replication 
+•	Checkpoint behavior 
+•	Application changes 
+•	WAL statistics 
+I would correlate WAL generation with the workload rather than assuming PostgreSQL itself is the problem.
+________________________________________
+G. Real Production Incidents — 45 to 50
+45. Production database is completely down. What is your approach?
+Answer:
+I would follow an incident process:
+Step 1: Confirm the issue.
+Step 2: Check PostgreSQL service.
+Step 3: Check server availability.
+Step 4: Check disk space.
+Step 5: Check PostgreSQL logs.
+Step 6: Check OS/system logs.
+Step 7: Check whether the database is performing crash recovery.
+Step 8: Determine whether a standby/DR system is available.
+Step 9: Restore service or initiate failover according to the DR procedure.
+Step 10: Document root cause and corrective action.
+________________________________________
+46. Production disk reaches 100%. What will you do?
+Answer:
+This is a critical incident.
+I would first identify what is consuming space:
+WAL
+Logs
+Database files
+Temporary files
+Replication slots
+Backups
+Other OS files
+I would avoid deleting PostgreSQL data files or WAL manually.
+If logs are consuming space, I would handle them according to the organization's log-retention procedure.
+If WAL is growing, I would investigate replication slots and archiving.
+________________________________________
+47. PostgreSQL has 5,000 connections and application is failing. What will you do?
+Answer:
+I would check:
+SHOW max_connections;
+and:
+SELECT
+    state,
+    count(*)
+FROM pg_stat_activity
+GROUP BY state;
+I would determine whether connections are:
+•	Active 
+•	Idle 
+•	Idle in transaction 
+•	Waiting 
+I would investigate application connection pooling and consider PgBouncer where appropriate.
+I would not simply increase max_connections without considering memory and system resources.
+________________________________________
+48. CPU, memory and disk all look normal, but application is slow. What next?
+Answer:
+I would investigate database-level waits and contention.
+I would check:
+•	Locks 
+•	Blocking 
+•	Long-running transactions 
+•	Query plans 
+•	Connection pool behavior 
+•	Wait events 
+•	Replication lag 
+•	Application-side latency 
+•	Network issues 
+This is a good example where normal server resource utilization does not mean the database is healthy.
+________________________________________
+49. A developer asks you to restart PostgreSQL immediately because one query is slow. What do you do?
+Answer:
+I would not restart PostgreSQL as the first troubleshooting step.
+I would first determine the cause:
+Query plan
+Locks
+Blocking
+CPU
+I/O
+Memory
+Connections
+Autovacuum
+Statistics
+If it is a query-specific issue, restarting PostgreSQL may temporarily clear caches/connections but doesn't fix the root cause.
+________________________________________
+50. Tell me about a production PostgreSQL issue you handled.
+This is one of the most important interview questions.
+Don't answer with only theory.
+Use this structure:
+Situation → Investigation → Action → Result
+Sample answer:
+In one production environment, users reported that database queries were becoming slow. I first checked active sessions and identified several long-running queries. I checked pg_stat_activity and found that some sessions were waiting because of blocking transactions. I identified the blocking PID using pg_blocking_pids(). After confirming with the application team that the blocking transaction was safe to cancel, we cancelled the problematic query.
+After the issue was resolved, I reviewed the application transaction handling and monitoring to prevent recurrence. I also monitored query duration and blocking sessions afterward.
+This is much stronger than saying:
+"I killed the session and performance became normal."
+________________________________________
+🔥 Rapid-Fire Questions Interviewers May Ask
+Be ready to answer these in one or two sentences:
+Question	Short Answer
+Default PostgreSQL port?	5432
+Authentication file?	pg_hba.conf
+Main configuration file?	postgresql.conf
+Backup for one database?	pg_dump
+Physical backup?	pg_basebackup
+PITR requires?	Base backup + WAL
+WAL means?	Write-Ahead Logging
+Check active sessions?	pg_stat_activity
+Check replication?	pg_stat_replication
+Check WAL receiver?	pg_stat_wal_receiver
+Check replication slots?	pg_replication_slots
+Find blockers?	pg_blocking_pids()
+Cancel query?	pg_cancel_backend()
+Kill session?	pg_terminate_backend()
+Remove dead tuples?	VACUUM
+Rewrite/shrink table?	VACUUM FULL
+Automatic vacuum?	Autovacuum
+Query execution plan?	EXPLAIN
+Actual execution plan?	EXPLAIN ANALYZE
+General default index?	B-tree
+PostgreSQL concurrency model?	MVCC
+Connection pooling?	PgBouncer is commonly used
+Replication direction?	Primary → Standby
+Synchronous replication?	Commit waits for configured synchronous acknowledgement
+Async replication?	Primary doesn't wait for standby acknowledgement
+
