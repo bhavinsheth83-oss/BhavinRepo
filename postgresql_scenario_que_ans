@@ -1,0 +1,527 @@
+Below is a practical PostgreSQL Administration Interview Q&A set.
+1. PostgreSQL Basics
+1. What is PostgreSQL?
+Answer:
+PostgreSQL is an open-source object-relational database management system (ORDBMS). It supports SQL, ACID transactions, MVCC, stored procedures, JSON/JSONB, replication, partitioning, and many advanced features.
+2. What are the main components of PostgreSQL architecture?
+Answer:
+•	PostgreSQL server process 
+•	Postmaster/main server process 
+•	Backend processes 
+•	Shared memory 
+•	WAL (Write-Ahead Log) 
+•	Background processes 
+•	Client applications 
+Important background processes include:
+•	Checkpointer 
+•	WAL writer 
+•	Background writer 
+•	Autovacuum launcher 
+•	Autovacuum workers 
+•	Archiver 
+•	WAL sender/receiver 
+3. What is a PostgreSQL cluster?
+Answer:
+A PostgreSQL cluster is a collection of databases managed by a single PostgreSQL server instance. A cluster has a single data directory and configuration files, while multiple databases can exist inside it.
+4. What is the default PostgreSQL port?
+Answer:
+The default port is 5432, although it can be changed in postgresql.conf.
+________________________________________
+2. PostgreSQL Administration
+5. How do you check whether PostgreSQL is running?
+On Linux:
+systemctl status postgresql
+or:
+pg_isready
+6. How do you start, stop and restart PostgreSQL?
+systemctl start postgresql
+systemctl stop postgresql
+systemctl restart postgresql
+For configuration changes that don't require a restart:
+systemctl reload postgresql
+7. What is postgresql.conf?
+Answer:
+postgresql.conf is the main PostgreSQL configuration file. It contains parameters related to:
+•	Memory 
+•	Connections 
+•	WAL 
+•	Logging 
+•	Autovacuum 
+•	Replication 
+•	Query planner 
+•	Performance 
+Examples:
+shared_buffers
+work_mem
+maintenance_work_mem
+max_connections
+wal_level
+max_wal_size
+log_min_duration_statement
+8. What is pg_hba.conf?
+Answer:
+pg_hba.conf controls client authentication and access to PostgreSQL databases.
+Example:
+host    mydb    appuser    192.168.1.0/24    scram-sha-256
+After modifying it, we normally reload PostgreSQL:
+SELECT pg_reload_conf();
+________________________________________
+3. Database and User Management
+9. How do you create a database?
+CREATE DATABASE testdb;
+10. How do you create a user?
+CREATE USER appuser WITH PASSWORD 'password';
+Or:
+CREATE ROLE appuser LOGIN PASSWORD 'password';
+11. Difference between USER and ROLE?
+Answer:
+In modern PostgreSQL, users are essentially roles with the LOGIN privilege.
+CREATE ROLE reporting;
+CREATE ROLE appuser LOGIN PASSWORD 'password';
+GRANT reporting TO appuser;
+This allows role-based privilege management.
+12. How do you grant privileges?
+GRANT CONNECT ON DATABASE testdb TO appuser;
+GRANT USAGE ON SCHEMA public TO appuser;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO appuser;
+13. How do you revoke privileges?
+REVOKE SELECT ON table1 FROM appuser;
+14. How do you check user privileges?
+You can use:
+\du
+in psql, or query system catalogs/information schema.
+________________________________________
+4. Backup and Recovery
+15. What types of PostgreSQL backups are available?
+Main types:
+1.	Logical backup 
+o	pg_dump 
+o	pg_dumpall 
+2.	Physical backup 
+o	pg_basebackup 
+o	File-system/base backups 
+3.	PITR 
+o	Point-in-Time Recovery using base backup + WAL archives. 
+16. Difference between pg_dump and pg_basebackup?
+Answer:
+pg_dump creates a logical backup of database objects/data.
+pg_dump -d mydb -Fc -f mydb.dump
+pg_basebackup creates a physical backup of the PostgreSQL cluster and is commonly used for physical replication and PITR.
+17. How do you restore a custom-format pg_dump?
+pg_restore -d mydb mydb.dump
+For example:
+pg_restore -d testdb backup.dump
+18. What is PITR?
+Answer:
+PITR means Point-in-Time Recovery. It allows us to restore a PostgreSQL database to a specific point in time using:
+•	Base backup 
+•	Archived WAL files 
+•	Recovery configuration 
+For example, if a table was accidentally dropped at 3:15 PM, we can recover to a point just before 3:15 PM.
+19. What is WAL?
+Answer:
+WAL stands for Write-Ahead Logging.
+Before PostgreSQL writes modified data pages to the data files, it records the changes in WAL. WAL provides:
+•	Crash recovery 
+•	Replication 
+•	PITR 
+•	Durability 
+________________________________________
+5. Replication
+20. What is streaming replication?
+Answer:
+Streaming replication continuously sends WAL records from the primary server to a standby server.
+Architecture:
+Primary
+   |
+   | WAL
+   ↓
+Standby
+The standby replays the WAL and maintains a copy of the primary.
+21. What is the difference between synchronous and asynchronous replication?
+Asynchronous:
+Primary doesn't wait for standby confirmation before committing.
+Primary → WAL → Standby
+It provides better performance but can potentially lose recently committed transactions during a failure.
+Synchronous:
+Primary waits for acknowledgement from the configured synchronous standby before confirming the commit.
+It provides stronger durability but can increase transaction latency.
+22. How do you check replication status?
+On the primary:
+SELECT * FROM pg_stat_replication;
+On the standby:
+SELECT * FROM pg_stat_wal_receiver;
+23. How do you identify replication lag?
+On primary:
+SELECT
+    application_name,
+    client_addr,
+    state,
+    sync_state,
+    replay_lsn,
+    write_lsn,
+    flush_lsn
+FROM pg_stat_replication;
+You can also compare LSN positions and use PostgreSQL functions such as:
+pg_wal_lsn_diff()
+24. What is replication slot?
+Answer:
+A replication slot ensures that required WAL is retained until the consumer has received it.
+Check slots:
+SELECT * FROM pg_replication_slots;
+Important: An inactive replication slot can cause WAL files to accumulate and eventually consume significant disk space.
+________________________________________
+6. VACUUM and Autovacuum
+25. What is VACUUM?
+Answer:
+PostgreSQL uses MVCC. When rows are updated or deleted, old row versions can remain in the table. VACUUM cleans up dead tuples so that their space can be reused.
+VACUUM table_name;
+26. Difference between VACUUM and VACUUM FULL?
+VACUUM:
+•	Normal maintenance 
+•	Doesn't require a full table rewrite 
+•	Usually less disruptive 
+•	Releases dead tuple space for reuse 
+VACUUM FULL:
+•	Rewrites the table 
+•	Can significantly reduce physical table size 
+•	Requires stronger locking 
+•	Requires additional disk space during the rewrite 
+Therefore, VACUUM FULL should not be used as routine maintenance.
+27. What is autovacuum?
+Answer:
+Autovacuum automatically performs vacuum and analyze operations based on table activity and configuration.
+Important parameters:
+autovacuum
+autovacuum_vacuum_threshold
+autovacuum_vacuum_scale_factor
+autovacuum_analyze_threshold
+autovacuum_analyze_scale_factor
+28. What happens if autovacuum doesn't run properly?
+Possible consequences:
+•	Dead tuples increase 
+•	Table/index bloat 
+•	Poor query performance 
+•	Transaction ID wraparound risk 
+•	Increased disk usage 
+________________________________________
+7. Performance Tuning
+29. How do you troubleshoot a slow query?
+I would follow a structured approach:
+1.	Identify the query. 
+2.	Check execution plan. 
+3.	Use EXPLAIN. 
+4.	Use EXPLAIN ANALYZE carefully. 
+5.	Check indexes. 
+6.	Check table statistics. 
+7.	Check locks/blocking. 
+8.	Check CPU, memory and I/O. 
+9.	Check autovacuum/analyze activity. 
+10.	Optimize the query or database configuration. 
+Example:
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM employees
+WHERE department_id = 10;
+30. What is EXPLAIN?
+Answer:
+EXPLAIN shows the query execution plan chosen by PostgreSQL.
+Example:
+EXPLAIN SELECT * FROM employees WHERE employee_id = 100;
+31. What does EXPLAIN ANALYZE do?
+Answer:
+It actually executes the query and provides the actual execution statistics.
+EXPLAIN ANALYZE
+SELECT * FROM employees;
+For production troubleshooting, I prefer:
+EXPLAIN (ANALYZE, BUFFERS)
+...
+with care, because ANALYZE executes the statement.
+32. What is a sequential scan?
+Answer:
+A sequential scan reads the table from beginning to end.
+It isn't automatically bad. For a small table or a query returning a large percentage of rows, a sequential scan can be more efficient than an index scan.
+33. What is index scan?
+Answer:
+An index scan uses an index to locate relevant rows instead of scanning the entire table.
+34. What are common reasons for a sequential scan?
+•	Missing index 
+•	Incorrect/insufficient index 
+•	Query returns many rows 
+•	Table is small 
+•	Outdated statistics 
+•	Planner estimates an index scan as more expensive 
+•	Functions/casts preventing effective index usage 
+________________________________________
+8. Indexes
+35. What is an index?
+Answer:
+An index is a data structure that helps PostgreSQL locate rows faster without scanning the entire table.
+Example:
+CREATE INDEX idx_emp_dept
+ON employees(department_id);
+36. What are common PostgreSQL index types?
+•	B-tree 
+•	Hash 
+•	GiST 
+•	SP-GiST 
+•	GIN 
+•	BRIN 
+B-tree is the general-purpose default for many equality/range queries.
+37. Can too many indexes affect performance?
+Answer:
+Yes.
+Indexes improve reads but:
+•	Consume disk space 
+•	Increase INSERT/UPDATE/DELETE overhead 
+•	Increase maintenance requirements 
+Therefore, indexes should be created based on actual workload.
+________________________________________
+9. Locks and Blocking
+38. What is a lock?
+Answer:
+A lock controls concurrent access to database objects and helps maintain consistency when multiple transactions operate simultaneously.
+39. How do you find blocking sessions?
+A commonly used query is:
+SELECT
+    blocked.pid AS blocked_pid,
+    blocked.query AS blocked_query,
+    blocking.pid AS blocking_pid,
+    blocking.query AS blocking_query
+FROM pg_stat_activity blocked
+JOIN pg_stat_activity blocking
+ON blocking.pid = ANY(pg_blocking_pids(blocked.pid));
+40. What would you do if a query is blocked?
+I would:
+1.	Identify the blocked PID. 
+2.	Identify the blocking PID. 
+3.	Determine what the blocking transaction is doing. 
+4.	Check transaction duration. 
+5.	Contact the application owner if necessary. 
+6.	Terminate/cancel the session only after understanding the impact. 
+To cancel:
+SELECT pg_cancel_backend(pid);
+To terminate:
+SELECT pg_terminate_backend(pid);
+pg_terminate_backend() should be used carefully.
+________________________________________
+10. Connections
+41. How do you check active connections?
+SELECT
+    datname,
+    usename,
+    state,
+    count(*)
+FROM pg_stat_activity
+GROUP BY datname, usename, state;
+42. How do you check maximum connections?
+SHOW max_connections;
+43. What happens when max_connections is reached?
+New client connections can fail because PostgreSQL has reached its configured connection limit.
+For high-connection environments, a connection pooler such as PgBouncer can help reduce the number of backend connections.
+________________________________________
+11. Monitoring
+44. Which PostgreSQL views do you commonly use for monitoring?
+Important views include:
+pg_stat_activity
+pg_stat_database
+pg_stat_replication
+pg_stat_wal_receiver
+pg_stat_user_tables
+pg_stat_user_indexes
+pg_locks
+pg_replication_slots
+45. How do you identify long-running queries?
+SELECT
+    pid,
+    usename,
+    datname,
+    now() - query_start AS duration,
+    state,
+    query
+FROM pg_stat_activity
+WHERE state <> 'idle'
+ORDER BY query_start;
+46. How do you identify idle transactions?
+SELECT
+    pid,
+    usename,
+    datname,
+    state,
+    xact_start,
+    query
+FROM pg_stat_activity
+WHERE state = 'idle in transaction';
+Why is this important?
+Long-running idle transactions can hold locks and prevent cleanup of old row versions, potentially causing bloat and transaction ID problems.
+________________________________________
+12. Configuration & Memory
+47. What is shared_buffers?
+Answer:
+shared_buffers determines how much memory PostgreSQL allocates for its shared buffer cache.
+48. What is work_mem?
+Answer:
+work_mem is memory available for individual query operations such as:
+•	Sort 
+•	Hash operations 
+•	Hash joins 
+It is per operation, not simply one global allocation for the entire server, so setting it excessively high can cause memory pressure.
+49. What is maintenance_work_mem?
+Answer:
+It is memory available for maintenance operations such as:
+•	VACUUM 
+•	CREATE INDEX 
+•	ALTER TABLE operations in some cases 
+50. What is effective_cache_size?
+Answer:
+It is a planner estimate of how much memory is available for PostgreSQL and OS caching. It does not allocate memory.
+________________________________________
+13. WAL and Checkpoints
+51. What is a checkpoint?
+Answer:
+A checkpoint is a point at which PostgreSQL ensures that modified data pages are flushed appropriately to disk, establishing a consistent recovery point.
+52. What happens during crash recovery?
+Answer:
+PostgreSQL uses WAL to replay changes that were recorded but not yet reflected in the data files, bringing the database to a consistent state.
+53. What is WAL archiving?
+Answer:
+WAL archiving copies completed WAL segments to another location for purposes such as:
+•	PITR 
+•	Disaster recovery 
+•	Long-term recovery capability 
+Common configuration parameters include:
+archive_mode
+archive_command
+________________________________________
+14. Partitioning
+54. What is table partitioning?
+Answer:
+Partitioning divides a large logical table into smaller physical partitions.
+Common types:
+•	Range 
+•	List 
+•	Hash 
+Example:
+CREATE TABLE sales (
+    sale_id bigint,
+    sale_date date,
+    amount numeric
+) PARTITION BY RANGE (sale_date);
+Partitioning can improve manageability and, in suitable workloads, query performance.
+________________________________________
+15. Scenario-Based Interview Questions
+These are very important for a 2–3 year DBA interview.
+55. Database is slow. What will you check?
+Good interview answer:
+First, I would determine whether the issue is database-wide or query-specific. I would check CPU, memory, disk I/O, active sessions, locks, long-running queries, wait/blocking information, database statistics, autovacuum activity, and replication lag. For problematic queries, I would review EXPLAIN (ANALYZE, BUFFERS), indexes and statistics. I would then identify whether the root cause is SQL, configuration, resource contention, locking, or maintenance-related.
+56. Disk space is suddenly increasing. What will you check?
+Check:
+Database/table sizes
+WAL directory
+Replication slots
+Long-running transactions
+Temporary files
+Table/index bloat
+Log files
+Failed/slow WAL archiving
+Useful query:
+SELECT
+    pg_size_pretty(pg_database_size(current_database()));
+For replication slots:
+SELECT
+    slot_name,
+    active,
+    restart_lsn
+FROM pg_replication_slots;
+57. Replication is lagging. What will you check?
+I would check:
+•	Primary workload 
+•	Standby CPU/memory/I/O 
+•	Network latency 
+•	WAL generation rate 
+•	WAL sender/receiver status 
+•	Replay rate 
+•	Long-running transactions 
+•	Standby conflicts 
+•	Disk performance 
+•	Replication slot/WAL retention 
+58. Application cannot connect to PostgreSQL. What will you check?
+I would check:
+1.	PostgreSQL service status 
+2.	Network connectivity 
+3.	Port 5432/listening port 
+4.	listen_addresses 
+5.	pg_hba.conf 
+6.	Username/password 
+7.	Database availability 
+8.	Connection limits 
+9.	Firewall/security rules 
+10.	PostgreSQL logs 
+59. A table has become very large. What would you investigate?
+I would check:
+•	Table size 
+•	Index size 
+•	Dead tuples 
+•	Autovacuum 
+•	Bloat 
+•	Table growth rate 
+•	Large columns such as JSON/text 
+•	Historical data retention 
+•	Whether partitioning is appropriate 
+60. PostgreSQL server restarted unexpectedly. What would you check?
+I would check:
+PostgreSQL logs
+OS/system logs
+OOM events
+Disk full condition
+Hardware/VM events
+Cloud instance events
+Configuration changes
+Crash/recovery messages
+Then determine whether it was:
+•	PostgreSQL crash 
+•	OS restart 
+•	Resource exhaustion 
+•	Manual restart 
+•	Infrastructure issue 
+________________________________________
+⭐ 15 Questions You Should Definitely Prepare
+For a 2–3 year PostgreSQL DBA, I would make sure you can confidently answer these:
+1.	PostgreSQL architecture 
+2.	postgresql.conf 
+3.	pg_hba.conf 
+4.	WAL 
+5.	VACUUM vs VACUUM FULL 
+6.	Autovacuum 
+7.	pg_dump vs pg_basebackup 
+8.	PITR 
+9.	Streaming replication 
+10.	Replication lag troubleshooting 
+11.	pg_stat_activity 
+12.	Locks and blocking 
+13.	EXPLAIN ANALYZE 
+14.	Index troubleshooting 
+15.	Slow database troubleshooting 
+Practical commands worth memorizing
+SELECT version();
+
+SHOW shared_buffers;
+SHOW work_mem;
+SHOW max_connections;
+
+SELECT * FROM pg_stat_activity;
+
+SELECT * FROM pg_stat_replication;
+
+SELECT * FROM pg_replication_slots;
+
+SELECT pg_database_size(current_database());
+
+SELECT pg_size_pretty(pg_database_size(current_database()));
+
+SELECT pg_reload_conf();
+
+SELECT pg_cancel_backend(pid);
+
+SELECT pg_terminate_backend(pid);
+
